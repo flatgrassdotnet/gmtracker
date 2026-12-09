@@ -1,3 +1,5 @@
 module github.com/flatgrassdotnet/gmtracker
 
-go 1.23.1
+go 1.27.4
+
+require github.com/syumai/workers-go v0.36.0

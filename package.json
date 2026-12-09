@@ -1,0 +1,14 @@
+{
+  "name": "gmtracker",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "go run github.com/syumai/workers-go/cmd/workers-assets-gen -mode=go && GOOS=js GOARCH=wasm go build -ldflags \"-s -w\" -trimpath -o ./build/app.wasm .",
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "start": "wrangler dev"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  }
+}

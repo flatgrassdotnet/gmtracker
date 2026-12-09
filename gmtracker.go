@@ -1,6 +1,6 @@
 /*
 	gmtracker - the garry's mod 12 server browser
-	Copyright (C) 2024  patapancakes <patapancakes@pagefault.games>
+	Copyright (C) 2024-2026  patapancakes <patapancakes@pagefault.games>
 
 	This program is free software: you can redistribute it and/or modify
 	it under the terms of the GNU Affero General Public License as published by
@@ -19,23 +19,24 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"html/template"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"time"
+
+	"github.com/syumai/workers-go"
+	"github.com/syumai/workers-go/cloudflare"
+	"github.com/syumai/workers-go/cloudflare/fetch"
 )
 
 var (
 	cache Cache
-	key   string
 
 	//go:embed templates
 	templates      embed.FS
@@ -76,54 +77,19 @@ type ServerInfo struct {
 }
 
 func main() {
-	apikey := flag.String("apikey", "", "steam web api key")
-	proto := flag.String("proto", "tcp", "proto for web server")
-	addr := flag.String("addr", "127.0.0.1:80", "address for web server")
-	flag.Parse()
-
-	if *apikey == "" {
-		log.Fatal("an api key is required! get one at https://steamcommunity.com/dev/apikey")
-	}
-
-	key = *apikey
-
-	http.HandleFunc("/", handle)
-
-	if *proto == "unix" {
-		err := os.Remove(*addr)
-		if err != nil && !os.IsNotExist(err) {
-			log.Fatalf("failed to delete unix socket: %s", err)
-		}
-	}
-
-	l, err := net.Listen(*proto, *addr)
-	if err != nil {
-		log.Fatalf("failed to create web server listener: %s", err)
-	}
-
-	defer l.Close()
-
-	if *proto == "unix" {
-		err = os.Chmod(*addr, 0777)
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		si, err := update()
 		if err != nil {
-			log.Fatalf("failed to set unix socket permissions: %s", err)
+			log.Printf("update failed: %s", err)
 		}
-	}
 
-	http.Serve(l, nil)
-}
-
-func handle(w http.ResponseWriter, r *http.Request) {
-	si, err := update()
-	if err != nil {
-		log.Printf("update failed: %s", err)
-	}
-
-	err = tmpl.Execute(w, si)
-	if err != nil {
-		log.Printf("response generation failed: %s", err)
-		http.Error(w, "failed to generate response!", http.StatusInternalServerError)
-	}
+		err = tmpl.Execute(w, si)
+		if err != nil {
+			log.Printf("response generation failed: %s", err)
+			http.Error(w, "failed to generate response!", http.StatusInternalServerError)
+		}
+	})
+	workers.Serve(nil)
 }
 
 func update() (Cache, error) {
@@ -134,9 +100,14 @@ func update() (Cache, error) {
 	v := make(url.Values)
 
 	v.Add("filter", `\appid\4000\version_match\1.*`)
-	v.Add("key", key)
+	v.Add("key", cloudflare.Getenv("STEAM_API_KEY"))
 
-	r, err := http.Get(fmt.Sprintf("https://api.steampowered.com/IGameServersService/GetServerList/v1/?%s", v.Encode()))
+	req, err := fetch.NewRequest(context.TODO(), http.MethodGet, fmt.Sprintf("https://api.steampowered.com/IGameServersService/GetServerList/v1/?%s", v.Encode()), nil)
+	if err != nil {
+		return cache, err
+	}
+
+	r, err := fetch.NewClient().Do(req, nil)
 	if err != nil {
 		return cache, err
 	}
